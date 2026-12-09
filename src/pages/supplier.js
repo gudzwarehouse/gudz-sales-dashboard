@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link } from "gatsby";
 import "../styles/dashboard.css";
 import logo from "../images/gudz-logo.webp";
+import BestDay from "../components/BestDay";
 import { BestKpi, bestLines } from "../components/BestSellers";
 import SupplierLogo from "../components/SupplierLogo";
 import Notice from "../components/Notice";
@@ -11,6 +12,7 @@ import { averagePerDay, supplierGbpTotal } from "../components/SupplierCard";
 import { Breakdown, SUPPLIER_VIEWS } from "../components/SupplierPanel";
 import { supplierColor } from "../constants/dashboard";
 import { useBestSellers } from "../hooks/useBestSellers";
+import { useRecord } from "../hooks/useRecord";
 import { useSupplierDetail } from "../hooks/useSupplierDetail";
 import { eachDay } from "../server/dates";
 import { count, money } from "../utils/format";
@@ -78,6 +80,8 @@ const SupplierPage = ({ location }) => {
   );
   const name = supplier?.name || detail.data?.name || key;
   const color = supplierColor(key);
+  const days = best.data ? eachDay(best.data.from, best.data.to).length : 0;
+  const record = useRecord("supplier", valid ? key : null);
 
   return (
     <main className="dash" style={{ "--channel": color }}>
@@ -112,9 +116,23 @@ const SupplierPage = ({ location }) => {
             <Overview
               supplier={supplier}
               suppliers={best.data.suppliers}
-              days={eachDay(best.data.from, best.data.to).length}
+              days={days}
             />
           )}
+
+          <SectionHead title="Best sales day" />
+          <BestDay
+            state={record}
+            describe={(day) =>
+              [
+                `${count(day.orderCount)} orders`,
+                `${count(day.units)} units`,
+                ...Object.entries(day.revenueByCurrency).map(
+                  ([currency, revenue]) => money(revenue, currency),
+                ),
+              ].join(" · ")
+            }
+          />
 
           <SectionHead title="Best sellers" />
           <div className="kpis kpis-best channel-best-kpis">

@@ -129,89 +129,100 @@ const skus = createStore({ name: "suppliers", file: "suppliers.json" });
 // ChannelAdvisor.
 const catalogue = createStore({ name: "catalogue", file: "catalogue.json" });
 
-// Per-day best seller totals for each channel, plus an "<channel>:overall"
-// entry where wholesale is left out. Days that are over never change, so each
-// is worked out once.
-const bestSellers = createStore({
-  name: "bestsellers-v5",
-  file: "bestsellers-v5.json",
-});
-
-// Per-day supplier figures, one field per "<day>|<channel>" so requests
-// working on different channels never overwrite each other. The hash grows
-// with every day kept, so only the fields a request needs are read.
-const SUPPLIER_DAYS = "supplierdays-v2";
-const supplierDaysFile = path.join(
-  process.cwd(),
-  ".sales-cache",
-  `${SUPPLIER_DAYS}.json`,
-);
+// A hash that grows with every day kept, so only the fields a request needs
+// are read, and only new fields written. Without Redis it is one file.
 // Keeps each write to Redis well under its request size limit.
-const SUPPLIER_WRITE_BYTES = 400000;
+const FIELD_WRITE_BYTES = 400000;
 
-const readSupplierDaysFile = () => {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(supplierDaysFile, "utf8"));
-    return isObject(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-};
-
-export async function loadSupplierDays(fields) {
-  if (!fields.length) return {};
-  const client = getRedis();
-  if (client) {
+function createFieldStore(name) {
+  const filePath = path.join(process.cwd(), ".sales-cache", `${name}.json`);
+  const readFile = () => {
     try {
-      const values = await client.hmget(`sales:${SUPPLIER_DAYS}`, ...fields);
-      if (!isObject(values)) return {};
-      return Object.fromEntries(
-        Object.entries(values).filter(([, value]) => isObject(value)),
-      );
+      const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      return isObject(parsed) ? parsed : {};
     } catch {
       return {};
     }
-  }
-  const all = readSupplierDaysFile();
-  return Object.fromEntries(
-    fields.filter((field) => all[field]).map((field) => [field, all[field]]),
-  );
-}
+  };
 
-export async function saveSupplierDays(entries) {
-  const fields = Object.keys(entries);
-  if (!fields.length) return;
-  const client = getRedis();
-  if (client) {
-    try {
-      let batch = {};
-      let size = 0;
-      for (const field of fields) {
-        const bytes = JSON.stringify(entries[field]).length;
-        if (size && size + bytes > SUPPLIER_WRITE_BYTES) {
-          await client.hset(`sales:${SUPPLIER_DAYS}`, batch);
-          batch = {};
-          size = 0;
-        }
-        batch[field] = entries[field];
-        size += bytes;
+  async function load(fields) {
+    if (!fields.length) return {};
+    const client = getRedis();
+    if (client) {
+      try {
+        const values = await client.hmget(`sales:${name}`, ...fields);
+        if (!isObject(values)) return {};
+        return Object.fromEntries(
+          Object.entries(values).filter(([, value]) => isObject(value)),
+        );
+      } catch {
+        return {};
       }
-      await client.hset(`sales:${SUPPLIER_DAYS}`, batch);
+    }
+    const all = readFile();
+    return Object.fromEntries(
+      fields.filter((field) => all[field]).map((field) => [field, all[field]]),
+    );
+  }
+
+  async function save(entries) {
+    const fields = Object.keys(entries);
+    if (!fields.length) return;
+    const client = getRedis();
+    if (client) {
+      try {
+        let batch = {};
+        let size = 0;
+        for (const field of fields) {
+          const bytes = JSON.stringify(entries[field]).length;
+          if (size && size + bytes > FIELD_WRITE_BYTES) {
+            await client.hset(`sales:${name}`, batch);
+            batch = {};
+            size = 0;
+          }
+          batch[field] = entries[field];
+          size += bytes;
+        }
+        await client.hset(`sales:${name}`, batch);
+      } catch {
+        // The cache is best-effort.
+      }
+      return;
+    }
+    try {
+      const all = { ...readFile(), ...entries };
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      const temp = `${filePath}.tmp`;
+      fs.writeFileSync(temp, JSON.stringify(all));
+      fs.renameSync(temp, filePath);
     } catch {
       // The cache is best-effort.
     }
-    return;
   }
-  try {
-    const all = { ...readSupplierDaysFile(), ...entries };
-    fs.mkdirSync(path.dirname(supplierDaysFile), { recursive: true });
-    const temp = `${supplierDaysFile}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(all));
-    fs.renameSync(temp, supplierDaysFile);
-  } catch {
-    // The cache is best-effort.
-  }
+
+  return { load, save };
 }
+
+// Per-day best seller totals for each channel, one field per day holding
+// every channel, plus an "<channel>:overall" entry where wholesale is left
+// out. Days that are over never change, so each is worked out once.
+const bestSellerDays = createFieldStore("bestsellers-v5");
+
+// Per-day supplier figures, one field per "<day>|<channel>" so requests
+// working on different channels never overwrite each other.
+const supplierDays = createFieldStore("supplierdays-v2");
+
+// Each channel's and supplier's best sales day since the records began, plus
+// how far they have been worked out ("meta") and the latest check of the
+// days still live ("live"). See records.js.
+const records = createFieldStore("records-v1");
+
+export const loadBestSellerDays = bestSellerDays.load;
+export const saveBestSellerDays = bestSellerDays.save;
+export const loadSupplierDays = supplierDays.load;
+export const saveSupplierDays = supplierDays.save;
+export const loadRecords = records.load;
+export const saveRecords = records.save;
 
 export const loadDayCache = days.load;
 export const saveDayCache = days.save;
@@ -219,5 +230,3 @@ export const loadSkuCache = skus.load;
 export const saveSkuCache = skus.save;
 export const loadCatalogueCache = catalogue.load;
 export const saveCatalogueCache = catalogue.save;
-export const loadBestSellerCache = bestSellers.load;
-export const saveBestSellerCache = bestSellers.save;

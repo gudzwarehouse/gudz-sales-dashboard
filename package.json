@@ -12,7 +12,8 @@
         "start": "gatsby develop",
         "build": "gatsby build",
         "serve": "gatsby serve",
-        "clean": "gatsby clean"
+        "clean": "gatsby clean",
+        "backfill-records": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/backfill-records.mjs"
     },
     "license": "0BSD",
     "dependencies": {

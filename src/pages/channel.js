@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link } from "gatsby";
 import "../styles/dashboard.css";
 import logo from "../images/gudz-logo.webp";
+import BestDay from "../components/BestDay";
 import { BestKpi, bestLines } from "../components/BestSellers";
 import { SERVICE_LEVEL_LABELS } from "../components/ChannelCard";
 import ChannelLogo from "../components/ChannelLogo";
@@ -11,6 +12,7 @@ import Stat from "../components/Stat";
 import SupplierPanel from "../components/SupplierPanel";
 import { CHANNEL_COLORS, CHANNEL_LABELS } from "../constants/dashboard";
 import { useBestSellers } from "../hooks/useBestSellers";
+import { useRecord } from "../hooks/useRecord";
 import { useSales } from "../hooks/useSales";
 import { eachDay } from "../server/dates";
 import { count, money } from "../utils/format";
@@ -82,6 +84,9 @@ const ChannelPage = ({ location }) => {
   const best = useBestSellers(valid ? query : null);
   const sales = useSales(valid ? query : null);
   const tile = sales.data?.channels.find((c) => c.key === key);
+  const days = sales.data ? eachDay(sales.data.from, sales.data.to).length : 0;
+  const channelBest = best.data?.channels?.[key];
+  const record = useRecord("channel", valid ? key : null);
 
   return (
     <main className="dash" style={{ "--channel": CHANNEL_COLORS[key] }}>
@@ -121,7 +126,7 @@ const ChannelPage = ({ location }) => {
           {tile && (
             <Overview
               tile={tile}
-              days={eachDay(sales.data.from, sales.data.to).length}
+              days={days}
               currencyTotal={
                 summarize(sales.data.channels).revenueByCurrency[
                   tile.currency
@@ -130,14 +135,25 @@ const ChannelPage = ({ location }) => {
             />
           )}
 
+          <SectionHead title="Best sales day" />
+          <BestDay
+            state={record}
+            describe={(day) =>
+              `${count(day.orderCount)} orders · ${money(
+                day.revenue,
+                day.currency,
+              )}`
+            }
+          />
+
           <SectionHead title="Best sellers" />
           <div className="kpis kpis-best channel-best-kpis">
-            {bestLines(best.data?.channels?.[key]).map((line) => (
+            {bestLines(channelBest).map((line) => (
               <BestKpi
                 key={line.label}
                 {...line}
                 status={best}
-                best={best.data?.channels?.[key]}
+                best={channelBest}
               />
             ))}
           </div>

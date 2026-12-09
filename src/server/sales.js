@@ -14,6 +14,7 @@ import { isChannelEntry } from "./cache";
 import { addDays, eachDay, londonDayOf, londonDayStartUtc } from "./dates";
 import { fetchHelmOrders } from "./helm";
 import { fetchMiraklOrders } from "./mirakl";
+import { pickBestDay } from "../utils/sales";
 
 const CA_ENV_FIELDS = {
   applicationId: "APPLICATION_ID",
@@ -312,11 +313,13 @@ export function buildChannels({ wanted, fresh, cache, errors }) {
 
     let revenue = 0;
     const dayLevels = [];
+    const daily = {};
     for (const day of wanted) {
       const entry = fresh[day]?.[channel.key] || cache[day]?.[channel.key];
       if (!isChannelEntry(channel, entry)) {
         return { ...result, error: "No data was returned for this channel" };
       }
+      daily[day] = { count: entry.count, revenue: entry.revenue };
       result.orderCount += entry.count;
       revenue += entry.revenue;
       result.currency = entry.currency || result.currency;
@@ -325,7 +328,35 @@ export function buildChannels({ wanted, fresh, cache, errors }) {
     result.revenue = roundMoney(revenue);
     const levels = channel.serviceLevels && sumLevels(dayLevels);
     if (levels) result.levels = levels;
+    result.daily = daily;
     return result;
   });
-  return mergeGroups(results);
+  return mergeGroups(results).map(withBestDay);
+}
+
+// Adds the tile's best sales day (most orders), counted the same way as the
+// tile's order total, so a part left out of it (Rio wholesale) adds revenue
+// but no orders. Each day's figures are only needed for this, so they are
+// dropped from the reply.
+function withBestDay(tile) {
+  const strip = ({ daily, ...rest }) => rest;
+  if (tile.error) {
+    return tile.parts
+      ? { ...strip(tile), parts: tile.parts.map(strip) }
+      : strip(tile);
+  }
+  const totals = {};
+  for (const part of tile.parts || [tile]) {
+    for (const [day, figures] of Object.entries(part.daily || {})) {
+      const total = (totals[day] ||= { day, orderCount: 0, revenue: 0 });
+      if (!part.excludeFromOrderCount) total.orderCount += figures.count;
+      total.revenue += figures.revenue;
+    }
+  }
+  const best = pickBestDay(Object.values(totals));
+  return {
+    ...strip(tile),
+    ...(tile.parts && { parts: tile.parts.map(strip) }),
+    bestDay: best && { ...best, revenue: roundMoney(best.revenue) },
+  };
 }

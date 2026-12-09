@@ -10,9 +10,9 @@ import {
 import { resolveCatalogue } from "./catalogue";
 import { fetchChannelAdvisorOrders, ORDER_DATE } from "./channelAdvisor";
 import {
-  loadBestSellerCache,
+  loadBestSellerDays,
   loadSupplierDays,
-  saveBestSellerCache,
+  saveBestSellerDays,
   saveSupplierDays,
 } from "./cache";
 import { supplierName } from "./supplierNames";
@@ -443,22 +443,27 @@ const tallyOf = (lines, infoOf) => {
   return tally.snapshot();
 };
 
-// The caches a request works from. The best seller cache is read whole; the
-// supplier cache only for the days and channels asked about.
+// The caches a request works from, read only for the days and channels
+// asked about.
 async function loadCaches(channelKeys, wanted, cacheableUpTo) {
-  const fields = wanted
-    .filter((day) => day <= cacheableUpTo)
-    .flatMap((day) => channelKeys.map((key) => `${day}|${key}`));
+  const days = wanted.filter((day) => day <= cacheableUpTo);
+  const fields = days.flatMap((day) =>
+    channelKeys.map((key) => `${day}|${key}`),
+  );
   const [best, suppliers] = await Promise.all([
-    loadBestSellerCache(),
+    loadBestSellerDays(days),
     loadSupplierDays(fields),
   ]);
-  return { best, suppliers, newSuppliers: {} };
+  return { best, suppliers, newBest: new Set(), newSuppliers: {} };
 }
 
 async function saveCaches(caches) {
   await Promise.all([
-    saveBestSellerCache(),
+    saveBestSellerDays(
+      Object.fromEntries(
+        [...caches.newBest].map((day) => [day, caches.best[day]]),
+      ),
+    ),
     saveSupplierDays(caches.newSuppliers),
   ]);
 }
@@ -517,6 +522,7 @@ async function loadChannelDays(
         [key]: tally,
         ...(retail && { [overallKey]: overall }),
       };
+      caches.newBest.add(day);
       caches.newSuppliers[`${day}|${key}`] = suppliers;
     }
   }
@@ -532,7 +538,7 @@ async function loadAllChannels(channelKeys, credentials, range, cacheableUpTo) {
   await Promise.all(
     channelKeys.map(async (key) => {
       try {
-        days[key] = Object.values(
+        days[key] = Object.entries(
           await loadChannelDays(
             key,
             credentials,
@@ -540,7 +546,7 @@ async function loadAllChannels(channelKeys, credentials, range, cacheableUpTo) {
             cacheableUpTo,
             caches,
           ),
-        );
+        ).map(([day, data]) => ({ day, ...data }));
       } catch (error) {
         errors[key] = error.message || "Could not be loaded";
       }
@@ -565,6 +571,8 @@ function newSupplierTotal(key) {
     skus: new Map(),
     products: new Map(),
     brands: new Map(),
+    // Orders per day, to find the best sales day.
+    daily: {},
   };
 }
 
@@ -655,11 +663,14 @@ function addSnapshot(total, channelKey, snapshot) {
 function totalSuppliers(days, onlyKey = null) {
   const totals = new Map();
   for (const [channelKey, list] of Object.entries(days)) {
-    for (const { suppliers } of list) {
+    for (const { day, suppliers } of list) {
       for (const [key, snapshot] of Object.entries(suppliers)) {
         if (onlyKey && key !== onlyKey) continue;
         if (!totals.has(key)) totals.set(key, newSupplierTotal(key));
-        addSnapshot(totals.get(key), channelKey, snapshot);
+        const total = totals.get(key);
+        addSnapshot(total, channelKey, snapshot);
+        // An order is on one channel, so adding up channels counts it once.
+        total.daily[day] = (total.daily[day] || 0) + snapshot.o;
       }
     }
   }
@@ -699,6 +710,42 @@ const nameOf = (total) =>
 const roundRows = (rows) =>
   rows.map((row) => ({ ...row, revenue: roundMoney(row.revenue) }));
 
+// A supplier's best sales day (most orders; on a tie, the earlier day) with
+// that day's units, revenue and best selling SKU.
+function supplierBestDay(total, days) {
+  let best = null;
+  for (const [day, orders] of Object.entries(total.daily)) {
+    if (!orders) continue;
+    if (
+      !best ||
+      orders > best.orders ||
+      (orders === best.orders && day < best.day)
+    ) {
+      best = { day, orders };
+    }
+  }
+  if (!best) return null;
+  const dayTotal = newSupplierTotal(total.key);
+  for (const [channelKey, list] of Object.entries(days)) {
+    const snapshot = list.find((entry) => entry.day === best.day)?.suppliers[
+      total.key
+    ];
+    if (snapshot) addSnapshot(dayTotal, channelKey, snapshot);
+  }
+  return {
+    day: best.day,
+    orderCount: dayTotal.orderCount,
+    units: dayTotal.units,
+    revenueByCurrency: Object.fromEntries(
+      Object.entries(dayTotal.revenueByCurrency).map(([c, v]) => [
+        c,
+        roundMoney(v),
+      ]),
+    ),
+    bestSku: bestOf(dayTotal).bestSku,
+  };
+}
+
 // The cards on the dashboard: one per supplier, highest GBP revenue first.
 function summarizeSuppliers(days) {
   return [...totalSuppliers(days).values()]
@@ -717,6 +764,7 @@ function summarizeSuppliers(days) {
         (x, y) => y.revenue - x.revenue,
       ),
       ...bestOf(total),
+      bestDay: supplierBestDay(total, days),
     }))
     .sort(
       (x, y) =>
@@ -748,12 +796,18 @@ export async function buildBestSellers(
       continue;
     }
     const tally = createTally();
+    // Each day's best selling SKU, for the channel's best sales day.
+    const byDay = {};
     for (const day of days[key]) {
       tally.merge(day.tally);
       // The overall best sellers leave out wholesale.
       overall.merge(day.overall);
+      const dayTally = createTally();
+      dayTally.merge(day.tally);
+      const { bestSku } = dayTally.best();
+      if (bestSku) byDay[day.day] = bestSku;
     }
-    channels[key] = tally.best();
+    channels[key] = { ...tally.best(), days: byDay };
   }
   return {
     overall: overall.best(),

@@ -1,32 +1,10 @@
-import { ALL_CHANNELS } from "../server/channels";
-import {
-  CACHE_MIN_AGE_DAYS,
-  isChannelEntry,
-  loadDayCache,
-  saveDayCache,
-} from "../server/cache";
 import {
   addDays,
-  eachDay,
   londonDayStartUtc,
   londonToday,
   resolveRange,
 } from "../server/dates";
-import { readCredentials } from "../server/credentials";
-import { buildChannels, fetchDays, findConfigErrors } from "../server/sales";
-
-function findNeededDays({ wanted, cache, cacheableUpTo, refresh }) {
-  const needed = {};
-  for (const channel of ALL_CHANNELS) {
-    needed[channel.key] = wanted.filter(
-      (day) =>
-        refresh ||
-        day > cacheableUpTo ||
-        !isChannelEntry(channel, cache[day]?.[channel.key]),
-    );
-  }
-  return needed;
-}
+import { loadSalesRange } from "../server/salesRange";
 
 export default async function handler(req, res) {
   if (req.method && req.method !== "GET") {
@@ -36,60 +14,20 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
   try {
-    const { accounts, helm, mirakl } = readCredentials();
-    const errors = findConfigErrors(accounts, mirakl, helm);
-
     const query = req.query || {};
-    const today = londonToday();
-    const range = resolveRange(query, today);
+    const range = resolveRange(query, londonToday());
     if (range.error) return res.status(400).json({ error: range.error });
     const { from, to } = range;
 
-    const cache = await loadDayCache();
-    const cacheableUpTo = addDays(today, -CACHE_MIN_AGE_DAYS);
-    const wanted = eachDay(from, to);
-    const needed = findNeededDays({
-      wanted,
-      cache,
-      cacheableUpTo,
+    const result = await loadSalesRange({
+      from,
+      to,
       refresh: query.refresh,
+      probe: query.probe,
     });
-    if (query.probe) {
-      // Reports which days still need fetching, without fetching anything.
-      const missing = [...new Set(Object.values(needed).flat())].sort();
-      return res.status(200).json({ missing });
-    }
-    const keys = new Set(
-      ALL_CHANNELS.map((c) => c.key).filter(
-        (key) => needed[key].length && !errors[key],
-      ),
-    );
+    if (query.probe) return res.status(200).json(result);
 
-    const fresh = {};
-    if (keys.size) {
-      const neededDays = [...keys].flatMap((key) => needed[key]).sort();
-      const fetched = await fetchDays(
-        neededDays[0],
-        neededDays[neededDays.length - 1],
-        { accounts, helm, mirakl, keys },
-      );
-      Object.assign(errors, fetched.errors);
-
-      let cacheChanged = false;
-      for (const key of keys) {
-        if (errors[key]) continue;
-        for (const [day, entries] of Object.entries(fetched.days)) {
-          (fresh[day] ||= {})[key] = entries[key];
-          if (day <= cacheableUpTo) {
-            cache[day] = { ...cache[day], [key]: entries[key] };
-            cacheChanged = true;
-          }
-        }
-      }
-      if (cacheChanged) await saveDayCache();
-    }
-
-    const channels = buildChannels({ wanted, fresh, cache, errors });
+    const { channels } = result;
     if (channels.every((c) => c.error)) {
       return res.status(502).json({
         error: `Could not load any channel. ${channels[0].label}: ${channels[0].error}`,
