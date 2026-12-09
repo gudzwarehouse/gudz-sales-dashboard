@@ -140,17 +140,27 @@ function describeError(error, signal) {
   return error.message;
 }
 
-export function useSales(query) {
+// With autoRefreshMs set, the figures are loaded again on that interval while
+// the page is open. The old figures stay on screen until the new ones arrive,
+// and a failed background refresh keeps them rather than showing an error.
+export function useSales(query, { autoRefreshMs } = {}) {
   const [data, setData] = React.useState(null);
   const [error, setError] = React.useState(null);
   const [updatedAt, setUpdatedAt] = React.useState(null);
   const [attempt, setAttempt] = React.useState(0);
+  const [refreshing, setRefreshing] = React.useState(false);
+  const background = React.useRef(false);
 
   React.useEffect(() => {
     if (!query) return undefined;
-    setData(null);
-    setUpdatedAt(null);
-    setError(null);
+    const silent = background.current;
+    background.current = false;
+    if (!silent) {
+      setData(null);
+      setUpdatedAt(null);
+      setError(null);
+    }
+    setRefreshing(true);
 
     const controller = new AbortController();
     const timeout = setTimeout(
@@ -167,13 +177,24 @@ export function useSales(query) {
       .then((body) => {
         setData(body);
         setUpdatedAt(new Date());
+        setError(null);
       })
       .catch((err) => {
         const superseded =
           controller.signal.aborted && controller.signal.reason !== TIMEOUT;
-        if (!superseded) setError(describeError(err, controller.signal));
+        if (!superseded && !silent) {
+          setError(describeError(err, controller.signal));
+        }
       })
-      .finally(() => clearTimeout(timeout));
+      .finally(() => {
+        clearTimeout(timeout);
+        if (
+          !controller.signal.aborted ||
+          controller.signal.reason === TIMEOUT
+        ) {
+          setRefreshing(false);
+        }
+      });
 
     return () => {
       clearTimeout(timeout);
@@ -181,8 +202,33 @@ export function useSales(query) {
     };
   }, [query, attempt]);
 
+  // Each tick waits for the previous load to finish, and a hidden tab is
+  // refreshed when it is next shown instead of in the background.
+  React.useEffect(() => {
+    if (!query || !autoRefreshMs || refreshing || !updatedAt) return undefined;
+    const refresh = () => {
+      background.current = true;
+      setAttempt((n) => n + 1);
+    };
+    const due = () => Date.now() - updatedAt.getTime() >= autoRefreshMs;
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && due()) refresh();
+    };
+    const timer = setTimeout(
+      () => {
+        if (document.visibilityState === "visible") refresh();
+      },
+      Math.max(0, autoRefreshMs - (Date.now() - updatedAt.getTime())),
+    );
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [query, autoRefreshMs, refreshing, updatedAt]);
+
   const retry = React.useCallback(() => setAttempt((n) => n + 1), []);
   const loading = Boolean(query) && !data && !error;
 
-  return { data, error, loading, retry, updatedAt };
+  return { data, error, loading, refreshing, retry, updatedAt };
 }

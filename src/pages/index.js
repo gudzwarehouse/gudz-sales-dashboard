@@ -12,6 +12,9 @@ import { RANGES } from "../constants/dashboard";
 import { useSales } from "../hooks/useSales";
 import { eachDay } from "../server/dates";
 
+// Today's figures are loaded again every two minutes while the page is open.
+const TODAY_REFRESH_MS = 2 * 60 * 1000;
+
 const buildQuery = (range, custom, date) => {
   if (range === "date") return date ? `from=${date}&to=${date}` : null;
   if (range !== "custom") return `range=${range}`;
@@ -23,7 +26,10 @@ const IndexPage = () => {
   const [custom, setCustom] = React.useState(null);
   const [date, setDate] = React.useState("");
   const query = buildQuery(range, custom, date);
-  const { data, error, loading, retry, updatedAt } = useSales(query);
+  const { data, error, loading, refreshing, retry, updatedAt } = useSales(
+    query,
+    { autoRefreshMs: range === "today" ? TODAY_REFRESH_MS : undefined },
+  );
 
   return (
     <main className="dash">
@@ -36,7 +42,7 @@ const IndexPage = () => {
         to={data?.to}
         updatedAt={updatedAt}
         onRefresh={range === "today" ? retry : undefined}
-        refreshing={loading}
+        refreshing={refreshing}
       />
 
       {error && (
