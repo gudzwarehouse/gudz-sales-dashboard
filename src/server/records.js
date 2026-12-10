@@ -12,7 +12,7 @@ import { buildBestSellers } from "./supplierSales";
 import { pickBestDay } from "../utils/sales";
 
 // Each channel's and supplier's best sales day (most orders) since this day.
-export const RECORDS_FROM = "2026-01-01";
+export const RECORDS_FROM = "2026-08-01";
 
 // Days are worked out a few at a time, so each step finishes within the
 // host's function time limit.

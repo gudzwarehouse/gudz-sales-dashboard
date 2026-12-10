@@ -25,7 +25,7 @@ credentials ever reach the page.
 5. **Shows a card per channel** with its logo, orders, revenue and share of the total, then a **Share by channel** donut chart (switch between Orders and Revenue; Amazon Ireland is left out of the revenue view because it's in EUR).
 6. **Breaks a channel down by supplier and manufacturer**: click a channel card to open its page (`/channel/`), with an overview (orders, revenue, FBM/FBA and Prime/Premium for Amazon UK), its best sellers and its sales by supplier or manufacturer (units, orders, revenue and share). Everything comes from the ChannelAdvisor catalogue, looked up by the SKU sold: the supplier (`SupplierName`), the manufacturer, the pack size (the `Unit Count` attribute) and the item SKU (the `Our SKU` attribute, which matches the Helm SKU). Units are the quantity sold times the pack size. SKUs ChannelAdvisor doesn't know are shown as "SKU not in ChannelAdvisor", and items without a supplier as "No supplier set". Only Holland & Barrett uses Helm, because its orders live there, so its supplier and pack size still come from Helm. Revenue here is the item price, so it leaves out postage and won't match the channel total.
 
-   The channel page and the supplier page also show the **best sales day since 1 January 2026** (`RECORDS_FROM` in `src/server/records.js`), whatever range is selected: the day with the most orders (on a tie, the higher revenue for a channel, then the earlier day), with its orders and revenue, and the best selling SKU on that day (the listing SKU with the most quantity sold). A channel's day counts orders the same way as its total, so Rio wholesale adds revenue but no orders. The records are worked out once by `npm run backfill-records` and kept in the `records-v1` cache, up to the last day old enough to cache. Each page visit folds in any days that have become old enough since (5 at a time), and compares the record with the live days: today is checked again every 2 minutes and the two days before it every 30 minutes. A live day that beats the record is shown in its place, marked "still counting", and stored for good once it is 3 days old.
+   The channel page and the supplier page also show the **best sales day since 1 August 2026** (`RECORDS_FROM` in `src/server/records.js`), whatever range is selected: the day with the most orders (on a tie, the higher revenue for a channel, then the earlier day), with its orders and revenue, and the best selling SKU on that day (the listing SKU with the most quantity sold). A channel's day counts orders the same way as its total, so Rio wholesale adds revenue but no orders. The records are worked out once by `npm run backfill-records` and kept in the `records-v1` cache, up to the last day old enough to cache. Each page visit folds in any days that have become old enough since (5 at a time), and compares the record with the live days: today is checked again every 2 minutes and the two days before it every 30 minutes. A live day that beats the record is shown in its place, marked "still counting", and stored for good once it is 3 days old.
 
 7. **Shows the best sellers**: two KPI cards and a line on each channel card. The best selling SKU is the item SKU (`Our SKU`) with the most units sold (quantity times pack size), and the best selling product is the listing SKU with the most quantity sold. They load after the sales figures because they read every order line. Each finished day's totals are saved (`bestsellers-v6`), so only new days and the live ones are fetched. Only the days a request covers are read from that cache (and from `supplierdays-v2`), because it holds every day since the records began.
 8. **Shows sales by supplier**: a **By supplier** section with a card per supplier (logo, orders, GBP revenue plus any EUR, share of GBP item revenue, units, its channels and its best sellers). Click a card to open the supplier's page (`/supplier/`), which mirrors the channel page with the breakdown reversed: by channel, brand, SKU or product. The figures come from the same pass over the order lines as the best sellers, so they cost no extra ChannelAdvisor calls, and each finished day is saved per channel (`supplierdays-v2`). Supplier names are matched ignoring case, and Helm's names for the same supplier are mapped to the ChannelAdvisor one in `src/server/supplierNames.js`. Revenue is the item price (no postage), kept per currency; a bundle made of items from several suppliers is shared between them by pack quantity, and Shopify includes Rio wholesale. Logos are in `src/images/suppliers/`; a supplier without one shows a lettered badge.
@@ -51,7 +51,7 @@ Gatsby 5 supports Node 18 to 22 (Node 26 isn't supported yet).
 | `npm run build`            | Production build into `public`                             |
 | `npm run serve`            | Serves the production build                                |
 | `npm run clean`            | Clears `.cache` and `public`                               |
-| `npm run backfill-records` | Works out the best sales days since 1 Jan 2026 (see below) |
+| `npm run backfill-records` | Works out the best sales days since 1 Aug 2026 (see below) |
 
 Don't run `gatsby build` while the dev server is running, because they share
 the `.cache` folder. Gatsby Functions need a host that runs them (Gatsby
@@ -61,7 +61,7 @@ Cloud, Netlify, or `gatsby develop`); a plain static host won't serve
 ### Best sales day records
 
 The best sales day on the channel and supplier pages needs every day since
-1 January 2026 worked out once. Until then the pages say the history hasn't
+1 August 2026 worked out once. Until then the pages say the history hasn't
 been loaded. Deploy the site first, then run:
 
 ```bash
@@ -73,7 +73,7 @@ It goes through the history 5 days at a time, which takes about an hour, and
 saves after each step, so a stopped run carries on where it left off. After
 that the site keeps the records up to date itself. Running it again fills in any days not yet stored and prints every
 record. `npm run backfill-records -- --reset` removes the records and works
-them out again from 1 January (do this if the counting rules change; the
+them out again from 1 August (do this if the counting rules change; the
 pages show no record until it ends). For `gatsby develop` without Upstash,
 add `-- --local`, which uses `.env.development` and `.sales-cache/`.
 
