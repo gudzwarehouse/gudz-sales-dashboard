@@ -206,7 +206,9 @@ function createFieldStore(name) {
 // Per-day best seller totals for each channel, one field per day holding
 // every channel, plus an "<channel>:overall" entry where wholesale is left
 // out. Days that are over never change, so each is worked out once.
-const bestSellerDays = createFieldStore("bestsellers-v5");
+// v6: the same data as v5, which older deployments read whole on every
+// request, so the history kept here for the records must not go into it.
+const bestSellerDays = createFieldStore("bestsellers-v6");
 
 // Per-day supplier figures, one field per "<day>|<channel>" so requests
 // working on different channels never overwrite each other.
