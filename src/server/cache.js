@@ -200,7 +200,17 @@ function createFieldStore(name) {
     }
   }
 
-  return { load, save };
+  // Removes every field, to start the store again.
+  async function clear() {
+    const client = getRedis();
+    if (client) {
+      await client.del(`sales:${name}`);
+      return;
+    }
+    fs.rmSync(filePath, { force: true });
+  }
+
+  return { load, save, clear };
 }
 
 // Per-day best seller totals for each channel, one field per day holding
@@ -225,6 +235,7 @@ export const loadSupplierDays = supplierDays.load;
 export const saveSupplierDays = supplierDays.save;
 export const loadRecords = records.load;
 export const saveRecords = records.save;
+export const clearRecords = records.clear;
 
 export const loadDayCache = days.load;
 export const saveDayCache = days.save;

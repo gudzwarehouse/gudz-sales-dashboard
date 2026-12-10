@@ -1,4 +1,9 @@
-import { CACHE_MIN_AGE_DAYS, loadRecords, saveRecords } from "./cache";
+import {
+  CACHE_MIN_AGE_DAYS,
+  clearRecords,
+  loadRecords,
+  saveRecords,
+} from "./cache";
 import { TILE_KEYS } from "./channels";
 import { readCredentials } from "./credentials";
 import { addDays, londonToday } from "./dates";
@@ -82,7 +87,13 @@ function foldInto(stored, { channels, suppliers }) {
 // Works out the records from RECORDS_FROM up to the last cacheable day, a
 // step at a time, saving after each step so a stopped run carries on where it
 // left off. Used by scripts/backfill-records.mjs.
-export async function backfillRecords({ onStep = () => {} } = {}) {
+// With `reset`, the stored records are removed first and worked out again from
+// RECORDS_FROM; the pages show none until the run ends.
+export async function backfillRecords({
+  onStep = () => {},
+  reset = false,
+} = {}) {
+  if (reset) await clearRecords();
   const cacheableUpTo = addDays(londonToday(), -CACHE_MIN_AGE_DAYS);
   const [meta] = Object.values(await loadRecords([META]));
   let next = meta?.from === RECORDS_FROM ? addDays(meta.upTo, 1) : RECORDS_FROM;
@@ -220,5 +231,20 @@ export async function getRecords() {
     upTo: meta.upTo,
     channels: combine(meta.channels, channelField, "channels"),
     suppliers: combine(meta.suppliers, supplierField, "suppliers"),
+  };
+}
+
+// The stored records as they are, without checking the live days:
+// { meta, channels: { [key]: record }, suppliers: { [key]: record } }.
+export async function readStoredRecords() {
+  const { meta } = await readStored();
+  if (!meta) return { meta: null, channels: {}, suppliers: {} };
+  const all = await readAllRecords(meta);
+  const pick = (keys, field) =>
+    Object.fromEntries(keys.map((key) => [key, all[field(key)] || null]));
+  return {
+    meta,
+    channels: pick(meta.channels, channelField),
+    suppliers: pick(meta.suppliers, supplierField),
   };
 }

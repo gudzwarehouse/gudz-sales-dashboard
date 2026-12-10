@@ -71,9 +71,11 @@ npm run backfill-records
 It uses `.env`, so with the Upstash values set it fills the live site's cache.
 It goes through the history 5 days at a time, which takes about an hour, and
 saves after each step, so a stopped run carries on where it left off. After
-that the site keeps the records up to date itself. For `gatsby develop`
-without Upstash, run `npm run backfill-records -- --local`, which uses
-`.env.development` and `.sales-cache/`.
+that the site keeps the records up to date itself. Running it again fills in any days not yet stored and prints every
+record. `npm run backfill-records -- --reset` removes the records and works
+them out again from 1 January (do this if the counting rules change; the
+pages show no record until it ends). For `gatsby develop` without Upstash,
+add `-- --local`, which uses `.env.development` and `.sales-cache/`.
 
 ### Environment
 
