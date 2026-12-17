@@ -116,9 +116,10 @@ function createStore({ name, file, reloadEachRequest = false }) {
 
 // v2: ChannelAdvisor orders are dated by order date and cancelled ones left
 // out, so days cached under the old rules (checkout date) are fetched again.
+// v3: eBay UK also counts eBay Auction UK orders.
 const days = createStore({
-  name: "days-v2",
-  file: "days-v2.json",
+  name: "days-v3",
+  file: "days-v3.json",
   reloadEachRequest: true,
 });
 
@@ -218,16 +219,19 @@ function createFieldStore(name) {
 // out. Days that are over never change, so each is worked out once.
 // v6: the same data as v5, which older deployments read whole on every
 // request, so the history kept here for the records must not go into it.
-const bestSellerDays = createFieldStore("bestsellers-v6");
+// v7: eBay UK also counts eBay Auction UK orders.
+const bestSellerDays = createFieldStore("bestsellers-v7");
 
 // Per-day supplier figures, one field per "<day>|<channel>" so requests
 // working on different channels never overwrite each other.
-const supplierDays = createFieldStore("supplierdays-v2");
+// v3: eBay UK also counts eBay Auction UK orders.
+const supplierDays = createFieldStore("supplierdays-v3");
 
 // Each channel's and supplier's best sales day since the records began, plus
 // how far they have been worked out ("meta") and the latest check of the
 // days still live ("live"). See records.js.
-const records = createFieldStore("records-v1");
+// v2: eBay UK also counts eBay Auction UK orders.
+const records = createFieldStore("records-v2");
 
 export const loadBestSellerDays = bestSellerDays.load;
 export const saveBestSellerDays = bestSellerDays.save;

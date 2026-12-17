@@ -74,7 +74,7 @@ export const CHANNELS = [
   {
     key: "ebay_uk",
     label: "eBay UK",
-    siteName: "eBay Fixed Price UK",
+    siteName: ["eBay Fixed Price UK", "eBay Auction UK"],
     account: "UK",
     currency: "GBP",
   },
@@ -102,12 +102,21 @@ export const FBA_ROLLUP_TYPE = "ExternallyManaged";
 // every other Shopify order is a retail sale.
 const WHOLESALE_TAG = /wholesale/i;
 
+// The ChannelAdvisor site names a channel's orders come from.
+const siteNamesOf = (channel) => [channel.siteName].flat();
+
+// An OData $filter clause matching the orders of any of these channels' sites.
+export const siteFilter = (channels) =>
+  [...new Set(channels.flatMap(siteNamesOf))]
+    .map((name) => `SiteName eq '${name}'`)
+    .join(" or ");
+
 // Whether a ChannelAdvisor order belongs to this channel.
 export const channelOwnsOrder = (channel, order) => {
   const isFba = order.DistributionCenterTypeRollup === FBA_ROLLUP_TYPE;
   const isWholesale = WHOLESALE_TAG.test(order.OrderTags || "");
   return (
-    channel.siteName === order.SiteName &&
+    siteNamesOf(channel).includes(order.SiteName) &&
     (!channel.siteAccountId ||
       channel.siteAccountId === String(order.SiteAccountID)) &&
     (!channel.fulfilment || (channel.fulfilment === "fba") === isFba) &&

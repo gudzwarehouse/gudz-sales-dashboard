@@ -2,6 +2,7 @@ import {
   ALL_CHANNELS,
   CHANNELS,
   channelOwnsOrder,
+  siteFilter,
   HELM_CHANNEL,
   HELM_IGNORED_STATUS,
   MIRAKL_CHANNELS,
@@ -94,11 +95,8 @@ async function loadChannelAdvisor({
   const channels = CHANNELS.filter(
     (c) => c.account === account && keys.has(c.key),
   );
-  const sites = [...new Set(channels.map((c) => c.siteName))]
-    .map((name) => `SiteName eq '${name}'`)
-    .join(" or ");
   const filter =
-    `(${sites}) and ${ORDER_DATE} ge ${since}` +
+    `(${siteFilter(channels)}) and ${ORDER_DATE} ge ${since}` +
     ` and ${ORDER_DATE} lt ${until}`;
 
   const orders = await fetchChannelAdvisorOrders(creds, filter);

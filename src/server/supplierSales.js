@@ -5,6 +5,7 @@ import {
   MIRAKL_CHANNELS,
   MIRAKL_IGNORED_STATES,
   channelOwnsOrder,
+  siteFilter,
   tileLabel,
 } from "./channels";
 import { resolveCatalogue } from "./catalogue";
@@ -40,7 +41,7 @@ const toLine = (day, orderId, sku, title, quantity, revenue) => ({
 
 async function caSections({ channels, creds, since, until }) {
   const filter =
-    `SiteName eq '${channels[0].siteName}' and ${ORDER_DATE} ge ${since}` +
+    `(${siteFilter(channels)}) and ${ORDER_DATE} ge ${since}` +
     ` and ${ORDER_DATE} lt ${until}`;
   const orders = await fetchChannelAdvisorOrders(creds, filter, {
     withItems: true,
